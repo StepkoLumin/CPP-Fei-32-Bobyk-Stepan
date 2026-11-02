@@ -7,14 +7,13 @@ public static class StoreFactory
 {
     public static ICatalogStore Create(string[] args, bool useCaching = false)
     {
-        bool useFile = args.Contains("--file");
+        bool useFile = args.Contains("file", StringComparer.OrdinalIgnoreCase);
         string dataPath = Path.Combine(AppContext.BaseDirectory, "data", "catalog.json");
 
         ICatalogStore store = useFile
             ? new FileCatalogStore(dataPath)
             : new InMemoryCatalogStore(SampleData.Products());
 
-        // Якщо потрібно — огортаємо у декоратор кешування
         return useCaching ? new CachingCatalogStore(store) : store;
     }
 }

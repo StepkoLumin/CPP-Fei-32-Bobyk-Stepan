@@ -5,6 +5,7 @@ using Core.Dto;
 
 namespace Core.Storage;
 
+// Реалізація сховища на дисковій системі у форматі JSON з кешуванням у пам'яті
 public sealed class FileCatalogStore(string path) : ICatalogStore
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
@@ -12,6 +13,7 @@ public sealed class FileCatalogStore(string path) : ICatalogStore
     private readonly string _path = Path.GetFullPath(path);
     private bool _loaded;
 
+    // Ліниве завантаження (Lazy Loading): читає файл з диска лише при першому зверненні
     private void EnsureLoaded()
     {
         if (_loaded) return;
@@ -28,11 +30,20 @@ public sealed class FileCatalogStore(string path) : ICatalogStore
         _loaded = true;
     }
 
+    // Синхронізація кешу з диском (запис поточного стану у файл)
     private void Flush()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var dtos = _cache.Values.Select(p => p.ToDto()).ToList();
         File.WriteAllText(_path, JsonSerializer.Serialize(dtos, Options));
+    }
+
+    // Предикатний пошук у файловому сховищі (з попереднім завантаженням кешу)
+    public IReadOnlyList<Product> Find(Func<Product, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        EnsureLoaded();
+        return _cache.Values.Where(predicate).ToList();
     }
 
     public IReadOnlyList<Product> List()
@@ -54,7 +65,7 @@ public sealed class FileCatalogStore(string path) : ICatalogStore
         if (_cache.ContainsKey(item.Id))
             throw new InvalidOperationException($"Запис з id={item.Id} уже існує.");
         _cache.Add(item.Id, item);
-        Flush();
+        Flush(); // Зберігаємо на диск одразу після зміни
     }
 
     public void Update(Product item)

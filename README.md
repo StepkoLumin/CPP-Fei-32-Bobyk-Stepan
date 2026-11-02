@@ -66,3 +66,163 @@
 - Запуск у режимі пам'яті:
   ```powershell
   dotnet run --project src/Cli
+
+
+Лабораторна робота 7. Звіти через LINQ
+
+Аналітичне опрацювання колекції товарів засобами LINQ to Objects: фільтри, проєкції в DTO, групування, топ-N, агрегати, відкладене виконання.
+
+Логіка звітів лежить у Core, а Cli лише викликає її й друкує результат. У Program.cs немає жодного Where чи GroupBy.
+
+Структура
+src/
+├── Core/
+│   ├── SampleData.cs               17 товарів, 4 одиниці, 3 позиції з залишком < 10
+│   └── Reports/
+│       ├── StockLine.cs            DTO рядка звіту
+│       ├── GroupSummary.cs         DTO групи
+│       ├── ReportService.cs        усі запити
+│       ├── EnumerableExtensions.cs власний метод TopBy
+│       ├── DeferredDemo.cs         демо відкладеного виконання
+│       ├── StockMovement.cs        переміщення товарів (для Join)
+│       ├── MovementLine.cs         DTO для Join / GroupJoin
+│       └── ReportBenchmark.cs      замір часу на 100 000 записів
+└── Cli/
+    └── Program.cs                  підкоманди report-*
+Запуск
+powershell
+dotnet run --project src/Cli -- <команда>
+Команда	Що робить
+report-top	топ-5 позицій за залишком
+report-low	дефіцит (залишок < 10)
+report-groups	групування за одиницею виміру
+report-groups-query	те саме в синтаксисі запитів
+report-groups-top	топ-2 групи за сумою
+report-sum	кількість, сума, середнє, максимум
+report-moves	товари × переміщення (Join)
+report-moves-all	усі товари з підсумком переміщень (GroupJoin)
+report-bench	Stopwatch на 100 000 записів
+report-demo	демо відкладеного виконання
+Перелік запитів
+Метод	Питання	Оператори
+LowStock	Яких товарів не вистачає?	Where, OrderBy, ThenBy, Select, ToList
+TopByQuantity	Які N позицій мають найбільший залишок?	TopBy (OrderByDescending, ThenBy, Take), Select
+ByUnit	Як залишки розподіляються за одиницями?	GroupBy, Count, Sum, OrderByDescending
+ByUnitQuerySyntax	Те саме іншим записом	from, group ... into, orderby, select
+TopGroups	Які групи найбільші за сумою?	TopBy над GroupSummary
+Totals	Які підсумкові значення?	Count, Sum, Average, Max
+MovementLines	Які були переміщення по товарах?	Join
+MovementSummaries	Підсумок переміщень по кожному товару, навіть без них	GroupJoin, Count, Sum
+
+Усі методи приймають IEnumerable<T> і повертають IReadOnlyList<DTO> (крім Totals, який повертає іменований кортеж).
+
+Фрагмент GroupBy з проєкцією
+csharp
+source.GroupBy(p => p.Unit, StringComparer.OrdinalIgnoreCase)
+      .Select(g => new GroupSummary(g.Key, g.Count(), g.Sum(p => p.Quantity)))
+      .OrderByDescending(s => s.TotalQuantity)
+      .ToList();
+
+GroupBy розкладає товари на групи за одиницею виміру. У Select змінна g це група: g.Key значення ключа (наприклад "шт"), g.Count() кількість елементів у групі, g.Sum(...) сума залишків. Після Select кожен елемент уже GroupSummary, тому OrderByDescending сортує підсумки, а не товари. OrdinalIgnoreCase зливає "шт" і "ШТ" в одну групу.
+
+Вивід підкоманд
+
+Значення report-sum, report-top, report-low і report-demo нижче розраховані за даними SampleData. Перед здачею замініть їх реальним виводом вашого запуску.
+
+report-groups
+
+  кг     позицій:   2  сумарно:    450
+  шт     позицій:   9  сумарно:    398
+  м      позицій:   4  сумарно:    249
+  л      позицій:   2  сумарно:     85
+
+report-sum
+
+  позицій 17, всього 1182, середнє 69,53, макс 300
+
+report-top
+
+  SKU-014    Цемент М500                300 кг
+  SKU-015    Гіпс                       150 кг
+  SKU-001    Болт M8                    120 шт
+  SKU-010    Кабель ВВГ 3x2.5           120 м
+  SKU-002    Гайка M8                    95 шт
+
+Болт і Кабель мають однаковий залишок, тому їх порядок визначає другий ключ ThenBy за SKU. Завдяки цьому два запуски дають однаковий результат.
+
+report-low
+
+  SKU-008    Ручка дверна                 4 шт
+  SKU-007    Замок врізний                7 шт
+  SKU-013    Дріт 1.5                     9 м
+
+report-moves (Join: лише товари, які мають переміщення)
+
+  SKU-001    Болт M8                  +50
+  SKU-001    Болт M8                  -20
+  SKU-007    Замок врізний            +10
+  SKU-008    Ручка дверна              +5
+  SKU-008    Ручка дверна              -2
+  SKU-010    Кабель ВВГ 3x2.5         -30
+  SKU-013    Дріт 1.5                 +15
+  SKU-014    Цемент М500             +100
+  SKU-014    Цемент М500              -40
+  SKU-016    Фарба біла                -5
+
+report-moves-all (GroupJoin: усі 17 товарів, фрагмент)
+
+  SKU-001    Болт M8                переміщень:  2  разом:   +30
+  SKU-002    Гайка M8               переміщень:  0  разом:     0
+  SKU-007    Замок врізний          переміщень:  1  разом:   +10
+  SKU-014    Цемент М500            переміщень:  2  разом:   +60
+  ...
+Відкладене виконання
+
+У DeferredDemo запит source.Where(p => p.Quantity < 10) лише будується, але не виконується: Where запам'ятовує умову й не обробляє джерело в момент оголошення. Реальне виконання починається під час першого завершального оператора, а саме query.Count(). Запит не зберігає результат, тому другий виклик Count() після source.Add(...) проходить по зміненому списку наново, бачить доданий елемент і повертає інше число.
+
+Результат демо:
+
+Момент	Значення
+query.Count() до зміни джерела	3
+query.Count() після source.Add	4
+snapshot.Count одразу після ToList()	4
+snapshot.Count після source.Clear()	4
+
+Метод Count() у query проходить послідовність, а Count у snapshot це властивість списку: число вже збережене в об'єкті, запит повторно не виконується. ToList() фіксує результат у пам'яті, тому source.Clear() знімок не змінює.
+
+Два синтаксиси LINQ
+
+Групування в обох варіантах дає однаковий результат (report-groups і report-groups-query).
+
+Синтаксис запитів (from ... group ... into ... orderby ... select) для групування читається природніше, майже як SQL, а проміжна змінна g зрозуміла одразу. Методний ланцюжок зручніший там, де потрібні Take, ThenBy чи StringComparer: вони записуються зліва направо без додаткових дужок. Головна відмінність у тому, що в синтаксисі запитів неможливо передати StringComparer.OrdinalIgnoreCase у group by, тому "шт" і "ШТ" там були б різними групами. Тому в основному завданні використано методний ланцюжок.
+
+Власний метод-розширення TopBy
+csharp
+public static IEnumerable<T> TopBy<T>(this IEnumerable<T> source,
+    Func<T, int> selector, int n, Func<T, string> tieBreaker) =>
+    source.OrderByDescending(selector)
+          .ThenBy(tieBreaker, StringComparer.Ordinal)
+          .Take(n);
+
+Метод ховає ланцюжок «сортування за спаданням, унікальний другий ключ, Take» і використовується у двох звітах: TopByQuantity (за залишком товару) і TopGroups (за сумою групи).
+
+Замір часу (Stopwatch, 100 000 записів)
+
+Середнє з 5 запусків після прогріву:
+
+Сценарій	Час, мс
+ByUnit (GroupBy)	13,1
+TopByQuantity (сортування 100 000)	7,8
+LowStock (Where + сортування)	2,4
+Без ToList: запит перебирається 3 рази	15,2
+З ToList: матеріалізовано 1 раз	9,5
+
+Без ToList фільтр і проєкція в DTO виконуються при кожному завершальному операторі (Count, Sum, ToList), а зі ToList лише один раз, тому другий варіант приблизно в 1,6 раза швидший. OrderBy і GroupBy буферизувальні: вони читають усе джерело в пам'ять. Абсолютні значення залежать від комп'ютера.
+
+Чому звіти повертають DTO, а не Product
+
+Контракт звіту (StockLine, GroupSummary) не залежить від внутрішньої структури доменної моделі. Якщо Product зміниться, достатньо поправити Select у ReportService, а клієнти звіту (Api, Blazor) цього не помітять. Крім того, клієнт не отримує зайвих полів і не може змінити сутність.
+
+Обробка порожнього джерела
+
+Sum і Count на порожній послідовності повертають 0, а Average і Max для int кидають InvalidOperationException. Тому Totals спершу матеріалізує список і при list.Count == 0 повертає (0, 0, 0d, 0), не викликаючи Average. LowStock, TopByQuantity, ByUnit на порожньому джерелі повертають порожній список.

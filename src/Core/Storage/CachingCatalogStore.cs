@@ -3,20 +3,28 @@ using Core.Domain;
 
 namespace Core.Storage;
 
+// Структурний патерн "Декоратор": огортає будь-яке сховище, додаючи шар кешування в пам'яті
 public sealed class CachingCatalogStore(ICatalogStore innerStore) : ICatalogStore
 {
     private readonly ICatalogStore _innerStore = innerStore ?? throw new ArgumentNullException(nameof(innerStore));
     private List<Product>? _cache;
 
+    // ВИПРАВЛЕНО: тепер звертається до правильного поля _innerStore
+    public IReadOnlyList<Product> Find(Func<Product, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return _innerStore.Find(predicate);
+    }
+
     public IReadOnlyList<Product> List()
     {
+        // Якщо кеш порожній — завантажуємо з внутрішнього сховища і зберігаємо в кеш
         _cache ??= _innerStore.List().ToList();
         return _cache;
     }
 
     public Product? GetById(string id)
     {
-        // Шукаємо спочатку в кеші, якщо нема — запитуємо у внутрішнього сховища
         var product = _cache?.FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
         if (product != null) return product;
 
