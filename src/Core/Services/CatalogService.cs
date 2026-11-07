@@ -76,8 +76,7 @@ public sealed class CatalogService(
     {
         // Шукаємо товар за ідентифікатором.
         var product = _store.GetById(id)
-            ?? throw new InvalidOperationException(
-                $"Немає запису з id={id}.");
+    ?? throw new DomainException($"Немає запису з id={id}.");
 
         // Змінюємо кількість товару.
         // Якщо перевірка не пройде, подія не викликатиметься.
@@ -89,6 +88,28 @@ public sealed class CatalogService(
         // Повідомляємо про успішне надходження.
         OnChanged(product, CatalogChangeKind.Received, quantity);
     }
+
+
+    // Асинхронний імпорт: імпортер приходить параметром (ручний DI).
+public async Task<int> ImportAsync(
+    ICatalogImporter importer,
+    string path,
+    CancellationToken ct = default)
+{
+    ct.ThrowIfCancellationRequested();
+    var items = await importer.LoadAsync(path, ct);
+
+    var added = 0;
+    foreach (var item in items)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_store.GetById(item.Id) is not null) continue;   // ідемпотентність
+        _store.Add(item);
+        OnChanged(item, CatalogChangeKind.Added, item.Quantity);
+        added++;
+    }
+    return added;
+}
 
     // Повертаємо всі товари з каталогу.
     public IReadOnlyList<Product> All() => _store.List();

@@ -226,3 +226,47 @@ LowStock (Where + сортування)	2,4
 Обробка порожнього джерела
 
 Sum і Count на порожній послідовності повертають 0, а Average і Max для int кидають InvalidOperationException. Тому Totals спершу матеріалізує список і при list.Count == 0 повертає (0, 0, 0d, 0), не викликаючи Average. LowStock, TopByQuantity, ByUnit на порожньому джерелі повертають порожній список.
+
+
+# Лабораторна робота 8. async/await, скасування, DomainException, тести
+
+Асинхронний імпорт каталогу з JSON з підтримкою скасування, власний `DomainException` і unit-тести `Core`.
+
+## Запуск тестів
+
+```powershell
+dotnet test
+```
+
+Очікується `total: 7; failed: 0; succeeded: 7` (шість методів, а `[Theory]` з двома `InlineData` рахується двічі). Тести не читають `data/`: сховище в пам'яті, а єдиний тест із файлом використовує тимчасовий файл і видаляє його у `finally`.
+
+## Перевірка імпорту й скасування
+
+```powershell
+dotnet run --project src/Cli -- import
+dotnet run --project src/Cli -- import data\big.json --cancel-after=50
+dotnet run --project src/Cli -- import data\bad.json
+dotnet run --project src/Cli -- import data\none.json
+```
+
+| Команда | Результат |
+|---|---|
+| `import` | `Імпортовано записів: 17` |
+| `import data\big.json --cancel-after=50` | `Імпорт скасовано.` |
+| `import data\bad.json` | `Дані відхилено: Запис 2: ...` |
+| `import data\none.json` | `Файл не знайдено: data\none.json` |
+
+Скасувати імпорт можна таймаутом (`--cancel-after=<мс>`, наприклад `10`, якщо файл імпортується занадто швидко) або вручну клавішами **Ctrl+C** під час імпорту великого файлу.
+
+## Що асинхронне
+
+- `JsonCatalogImporter.LoadAsync`: справжній асинхронний ввід-вивід (`FileStream` з `useAsync: true`, `DeserializeAsync`), без `Task.Run`.
+- `CatalogService.ImportAsync`: `await` імпортера, події `Changed` для кожного нового запису.
+
+Токен проходить ланцюжок `Cli → ImportAsync → LoadAsync` і перевіряється через `ThrowIfCancellationRequested()` у циклах. Решта сервісу та звіти синхронні, бо працюють у пам'яті.
+
+## DomainException та ArgumentException
+
+- `ArgumentException`: хибний аргумент (від'ємна кількість у `Product.Create`).
+- `DomainException`: порушене бізнес-правило (видати більше, ніж є; неіснуючий id; поганий запис імпорту).
+- `OperationCanceledException` не обгортається: скасування не помилка.
