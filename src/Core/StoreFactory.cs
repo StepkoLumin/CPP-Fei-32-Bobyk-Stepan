@@ -5,13 +5,13 @@ namespace Core;
 
 public static class StoreFactory
 {
-    public static ICatalogStore Create(string[] args, bool useCaching = false)
+    // Шлях до файлу даних приходить із конфігурації, а не зашитий у коді.
+    public static ICatalogStore Create(string[] args, string dataFilePath, bool useCaching = false)
     {
         bool useFile = args.Contains("file", StringComparer.OrdinalIgnoreCase);
-        string dataPath = Path.Combine(AppContext.BaseDirectory, "data", "catalog.json");
 
         ICatalogStore store = useFile
-            ? new FileCatalogStore(dataPath)
+            ? new FileCatalogStore(dataFilePath)
             : new InMemoryCatalogStore(SampleData.Products());
 
         return useCaching ? new CachingCatalogStore(store) : store;

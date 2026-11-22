@@ -5,4 +5,6 @@ namespace Core.Abstractions;
 public interface ICatalogImporter
 {
     Task<IReadOnlyList<Product>> LoadAsync(string path, CancellationToken ct = default);
+
+    IAsyncEnumerable<Product> StreamAsync(string path, CancellationToken ct = default);
 }

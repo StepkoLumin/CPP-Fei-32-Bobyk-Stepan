@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Core.Abstractions;
 using Core.Domain;
@@ -11,7 +12,7 @@ public sealed class JsonCatalogImporter : ICatalogImporter
 
     public async Task<IReadOnlyList<Product>> LoadAsync(string path, CancellationToken ct = default)
     {
-        ct.ThrowIfCancellationRequested();   // без цього тест зі скасованим токеном дасть FileNotFound
+        ct.ThrowIfCancellationRequested();
 
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
             FileShare.Read, 4096, useAsync: true);
@@ -28,5 +29,32 @@ public sealed class JsonCatalogImporter : ICatalogImporter
             { throw new DomainException($"Запис {i + 1}: {ex.Message}", ex); }
         }
         return result;
+    }
+
+    public async IAsyncEnumerable<Product> StreamAsync(
+        string path,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.Read, 4096, useAsync: true);
+
+        var index = 0;
+        await foreach (var dto in JsonSerializer.DeserializeAsyncEnumerable<ProductDto>(stream, Options, ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            index++;
+
+            if (dto is null)
+                throw new DomainException($"Запис {index}: порожній елемент.");
+
+            Product product;
+            try { product = Product.FromDto(dto); }
+            catch (ArgumentException ex)
+            { throw new DomainException($"Запис {index}: {ex.Message}", ex); }
+
+            yield return product;
+        }
     }
 }
