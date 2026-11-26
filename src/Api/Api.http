@@ -1,0 +1,38 @@
+@host = http://localhost:5080
+
+### Health
+GET {{host}}/health
+
+### List
+GET {{host}}/api/products
+
+### Low stock
+GET {{host}}/api/products/low-stock?threshold=10
+
+### Create
+# @name create
+POST {{host}}/api/products
+Content-Type: application/json
+
+{ "sku": "A-100", "name": "Цемент М400", "unit": "мішок", "quantity": 40 }
+
+### Read created
+GET {{host}}/api/products/{{create.response.body.$.id}}
+
+### Update
+PUT {{host}}/api/products/{{create.response.body.$.id}}
+Content-Type: application/json
+
+{ "sku": "A-100", "name": "Цемент М500", "unit": "мішок", "quantity": 55 }
+
+### Update with empty name (400)
+PUT {{host}}/api/products/{{create.response.body.$.id}}
+Content-Type: application/json
+
+{ "sku": "A-100", "name": "", "unit": "мішок", "quantity": 55 }
+
+### Delete
+DELETE {{host}}/api/products/{{create.response.body.$.id}}
+
+### Read after delete (404)
+GET {{host}}/api/products/{{create.response.body.$.id}}
